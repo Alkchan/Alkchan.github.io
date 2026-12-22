@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tiny Trials</title>
+    <link rel="stylesheet" href="TemplateData/style.css">
+  </head>
+  <body>
+    <main id="page">
+
+      <!-- ============ GAME ============ -->
+      <section id="game-area">
+        <div id="game-frame">
+          <canvas id="unity-canvas" tabindex="-1"></canvas>
+
+          <div id="loading">
+            <div id="loading-title">Tiny Trials</div>
+            <div id="progress"><div id="progress-full"></div></div>
+            <div id="loading-text">Loading…</div>
+          </div>
+
+          <div id="unity-warning"></div>
+        </div>
+
+        <div id="toolbar">
+          <div id="build-title">Tiny Trials v4.0</div>
+          <button id="fullscreen-button" type="button" title="Full screen">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Full screen</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ============ DESCRIPTION (edit freely) ============ -->
+      <section id="description">
+        <div class="col">
+          <h1>Tiny Trials</h1>
+          <p class="lead">
+            Welcome to Tiny Trials!
+          </p>
+          <p>
+            Enter your name, drive about - post on the leaderboard - have fun!
+          </p>
+        </div>
+
+        <div class="col">
+          <h2>Controls</h2>
+          <ul class="controls">
+		  <li>Gamepad Recommended</li>
+		  <li>Keyboard</li>
+            <li><span class="key">↑</span><span class="key">↓</span><span class="key">←</span><span class="key">→</span> or <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span></li>
+            <li>Pause / Menus</li>
+			<li><span class="key">Esc</span> or <span class="key">P</span> Pause</li>
+          </ul>
+          <p class="small">Use mouse to navigate UI</p>
+        </div>
+      </section>
+
+    </main>
+
+    <script>
+      // ---------------------------------------------------------------
+      // Size rules
+      //   MAX_W x MAX_H  = largest the game is ever shown in the page
+      //                    (CSS pixels) and the most pixels it ever renders.
+      //   In full screen the picture fills the screen, but the render
+      //   resolution still never goes above MAX_W x MAX_H; the browser
+      //   scales it up.
+      // ---------------------------------------------------------------
+      var MAX_W = 1920, MAX_H = 1080;
+      var ASPECT = MAX_W / MAX_H;   // 16:9
+      var MIN_W = 320;
+
+      var frame   = document.querySelector("#game-frame");
+      var area    = document.querySelector("#game-area");
+      var toolbar = document.querySelector("#toolbar");
+      var canvas  = document.querySelector("#unity-canvas");
+      var fsButton = document.querySelector("#fullscreen-button");
+      var unityInstance = null;
+
+      function isFullscreen() {
+        var el = document.fullscreenElement || document.webkitFullscreenElement;
+        return el === frame;
+      }
+
+      // Pick the canvas display size, then a pixel ratio that keeps the
+      // render target at or below MAX_W x MAX_H device pixels.
+      function layout() {
+        var availW, availH;
+        if (isFullscreen()) {
+          availW = window.innerWidth;
+          availH = window.innerHeight;
+        } else {
+          availW = Math.min(area.clientWidth, MAX_W);
+          availH = Math.min(window.innerHeight - toolbar.offsetHeight - 24, MAX_H);
+        }
+
+        var w = availW, h = w / ASPECT;
+        if (h > availH) { h = availH; w = h * ASPECT; }
+        w = Math.max(MIN_W, Math.floor(w));
+        h = Math.max(Math.floor(MIN_W / ASPECT), Math.floor(w / ASPECT));
+
+        canvas.style.width  = w + "px";
+        canvas.style.height = h + "px";
+        if (!isFullscreen()) {
+          frame.style.width  = w + "px";
+          frame.style.height = h + "px";
+          toolbar.style.width = w + "px";
+        } else {
+          frame.style.width = frame.style.height = "";
+        }
+
+        var dpr = Math.min(window.devicePixelRatio || 1, MAX_W / w, MAX_H / h);
+        config.devicePixelRatio = dpr;
+        if (unityInstance && unityInstance.Module) unityInstance.Module.devicePixelRatio = dpr;
+      }
+
+      function toggleFullscreen() {
+        if (isFullscreen()) {
+          (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+          return;
+        }
+        var req = frame.requestFullscreen || frame.webkitRequestFullscreen;
+        if (req) {
+          var p = req.call(frame);
+          if (p && p.catch) p.catch(function () {});
+        } else if (unityInstance) {
+          // Browsers without element full screen (e.g. iPhone Safari).
+          unityInstance.SetFullscreen(1);
+        }
+        canvas.focus();
+      }
+
+      // Esc normally leaves full screen before the game sees it.
+      //   Chrome / Edge: ask for the Esc key while in full screen, so a tap
+      //     opens the pause menu (holding Esc still leaves full screen).
+      //     Needs https or localhost.
+      //   Other browsers: Esc leaves full screen, and the game is paused.
+      var PAUSE_OBJECT = "Pause Menu Canvas";   // GameObject with buttons.cs
+      var wasFullscreen = false;
+
+      function onFullscreenChange() {
+        var now = isFullscreen();
+        layout();
+        var keyboard = navigator.keyboard;
+        if (now && !wasFullscreen) {
+          if (keyboard && keyboard.lock) keyboard.lock(["Escape"]).catch(function () {});
+        } else if (!now && wasFullscreen) {
+          if (keyboard && keyboard.unlock) keyboard.unlock();
+          // In the main menu there is nothing to pause; Unity just logs a warning.
+          if (unityInstance) unityInstance.SendMessage(PAUSE_OBJECT, "OpenPauseMenu");
+          canvas.focus();
+        }
+        wasFullscreen = now;
+      }
+
+      function unityShowBanner(msg, type) {
+        var banner = document.querySelector("#unity-warning");
+        function update() { banner.style.display = banner.children.length ? "block" : "none"; }
+        var div = document.createElement("div");
+        div.innerHTML = msg;
+        div.className = type === "error" ? "error" : (type === "warning" ? "warning" : "info");
+        banner.appendChild(div);
+        if (type !== "error") setTimeout(function () { banner.removeChild(div); update(); }, 5000);
+        update();
+      }
+
+      var buildUrl = "Build";
+      var loaderUrl = buildUrl + "/islandCodies.loader.js";
+      var config = {
+        arguments: [],
+        dataUrl: buildUrl + "/islandCodies.data.unityweb",
+        frameworkUrl: buildUrl + "/islandCodies.framework.js.unityweb",
+        codeUrl: buildUrl + "/islandCodies.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "AlkSoft",
+        productName: "Tiny Trials",
+        productVersion: "1",
+        showBanner: unityShowBanner,
+      };
+
+      layout();
+      window.addEventListener("resize", layout);
+      document.addEventListener("fullscreenchange", onFullscreenChange);
+      document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+      fsButton.addEventListener("click", toggleFullscreen);
+      canvas.addEventListener("dblclick", function (e) { e.preventDefault(); });
+
+
+      var script = document.createElement("script");
+      script.src = loaderUrl;
+      script.onload = function () {
+        createUnityInstance(canvas, config, function (progress) {
+          document.querySelector("#progress-full").style.width = (100 * progress) + "%";
+          document.querySelector("#loading-text").textContent = "Loading… " + Math.round(100 * progress) + "%";
+        }).then(function (instance) {
+          unityInstance = instance;
+          document.querySelector("#loading").style.display = "none";
+          layout();
+          canvas.focus();
+        }).catch(function (message) {
+          unityShowBanner(message, "error");
+        });
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>
